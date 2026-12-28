@@ -13,19 +13,12 @@ const client = {
   release() {},
 };
 (store as unknown as { pool: unknown }).pool = { connect: async () => client };
-const { handler } = await import('../netlify/functions/api');
-const event = (path: string) => ({
-  httpMethod: 'GET',
-  path,
-  headers: { host: 'localhost' },
-  requestContext: { identity: { sourceIp: '127.0.0.1' } },
-  body: '',
-});
+const { default: handler } = await import('../netlify/functions/api');
 for (const path of ['/api/public/site', '/.netlify/functions/api/public/site']) {
-  const response = await handler(event(path), {}) as { statusCode: number; body: string };
-  assert.equal(response.statusCode, 200);
-  const payload = JSON.parse(response.body);
+  const response = await handler(new Request('https://example.test' + path));
+  assert.equal(response.status, 200);
+  const payload = await response.json() as { courses: unknown[] };
   assert.ok(Array.isArray(payload.courses));
   assert.ok(state);
 }
-console.log('Rotas Netlify e persistência simulada verificadas.');
+console.log('Adaptador Web e persistência simulada verificados.');
