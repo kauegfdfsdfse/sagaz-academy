@@ -1,0 +1,25 @@
+# Dependencies
+node_modules/
+
+# Build output
+build/
+dist/
+coverage/
+
+# Local runtime database (keeps demo/local orders out of git history)
+data/
+
+# Environment variables (never commit real credentials)
+.env*
+!.env.example
+
+# Logs and OS artifacts
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# Local verification and upload artifacts
+.playwright-cli/
+.aistudio/
+public/assets/aistudio/
