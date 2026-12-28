@@ -1,3 +1,4 @@
+import { getConnectionString } from '@netlify/database';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { Pool } from 'pg';
 import crypto from 'node:crypto';
@@ -362,7 +363,7 @@ class SagazStore {
   // A single PostgreSQL row preserves the existing application state.
   // The transaction serializes changes across Netlify function instances.
   public async withDatabaseRequest<T>(fn: () => Promise<T>): Promise<T> {
-    const databaseUrl = process.env.DATABASE_URL || process.env.NETLIFY_DB_URL;
+    const databaseUrl = process.env.DATABASE_URL || process.env.NETLIFY_DB_URL || getConnectionString();
     if (!databaseUrl) throw new Error('A PostgreSQL database URL is required on Netlify');
     this.pool ??= new Pool({ connectionString: databaseUrl, max: 2 });
     const client = await this.pool.connect();
