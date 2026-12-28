@@ -1,0 +1,6 @@
+{
+  "name": "SAGAZ — Treinamento Competitivo de Stumble Guys",
+  "description": "Plataforma oficial do Pro Player SAGAZ: aulas individuais, cursos competitivos e contratação de vagas em torneios de Stumble Guys com checkout Pix e integração Discord (qyvoryn).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
