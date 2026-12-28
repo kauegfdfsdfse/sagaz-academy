@@ -1,3 +1,5 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { Pool } from 'pg';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -342,11 +344,49 @@ function verifyPasswordHash(password: string, storedHash: string): boolean {
 }
 
 class SagazStore {
-  private state: DatabaseState;
+  private localState?: DatabaseState;
+  private readonly context = new AsyncLocalStorage<{ state: DatabaseState; dirty: boolean }>();
+  private pool?: Pool;
   private mutexQueue: Promise<unknown> = Promise.resolve();
 
   constructor() {
-    this.state = this.loadFromDisk();
+    if (process.env.SAGAZ_SERVERLESS !== 'true') this.localState = this.loadFromDisk();
+  }
+
+  private get state(): DatabaseState {
+    const state = this.context.getStore()?.state ?? this.localState;
+    if (!state) throw new Error('Database request context required');
+    return state;
+  }
+
+  // A single PostgreSQL row preserves the existing application state.
+  // The transaction serializes changes across Netlify function instances.
+  public async withDatabaseRequest<T>(fn: () => Promise<T>): Promise<T> {
+    const databaseUrl = process.env.DATABASE_URL || process.env.NETLIFY_DB_URL;
+    if (!databaseUrl) throw new Error('A PostgreSQL database URL is required on Netlify');
+    this.pool ??= new Pool({ connectionString: databaseUrl, max: 2 });
+    const client = await this.pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock(734298115)');
+      await client.query('CREATE TABLE IF NOT EXISTS sagaz_app_state (id integer PRIMARY KEY, state jsonb NOT NULL)');
+      const result = await client.query('SELECT state FROM sagaz_app_state WHERE id = 1 FOR UPDATE');
+      const scope = { state: (result.rows[0]?.state as DatabaseState | undefined) ?? createSeedState(), dirty: !result.rows.length };
+      const response = await this.context.run(scope, fn);
+      if (scope.dirty) {
+        await client.query(
+          'INSERT INTO sagaz_app_state (id, state) VALUES (1, $1::jsonb) ON CONFLICT (id) DO UPDATE SET state = EXCLUDED.state',
+          [JSON.stringify(scope.state)],
+        );
+      }
+      await client.query('COMMIT');
+      return response;
+    } catch (error) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   private loadFromDisk(): DatabaseState {
@@ -370,6 +410,11 @@ class SagazStore {
   }
 
   private persistSync(data: DatabaseState): void {
+    const scope = this.context.getStore();
+    if (scope) {
+      scope.dirty = true;
+      return;
+    }
     fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
     const tmpFile = `${DB_FILE}.tmp.${process.pid}.${Date.now()}`;
     fs.writeFileSync(tmpFile, JSON.stringify(data, null, 2), 'utf-8');
